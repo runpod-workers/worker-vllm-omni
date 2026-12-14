@@ -13,14 +13,19 @@ def check(repo_id: str) -> dict:
     tags = m.get("tags", [])
     cls = next((t.split(":", 1)[1] for t in tags if t.startswith("diffusers:")), None)
 
-    # Fallback for diffusers repos the API hasn't tagged: read model_index.json directly
-    if not cls and m.get("library_name") == "diffusers":
-        try:
-            with urllib.request.urlopen(
-                f"https://huggingface.co/{repo_id}/resolve/main/model_index.json", timeout=15) as r:
-                cls = json.load(r).get("_class_name")
-        except Exception:
-            pass
+    # Fallback for diffusers repos the API hasn't tagged: read the pipeline index directly.
+    # Some set a custom library_name (MiniMax-H3-Image: "minimax-h3") but keep the diffusers
+    # tag; Modular Diffusers repos (Hy-Nomas, PAN 2) ship only modular_model_index.json.
+    if not cls and (m.get("library_name") == "diffusers" or "diffusers" in tags):
+        for index in ("model_index.json", "modular_model_index.json"):
+            try:
+                with urllib.request.urlopen(
+                    f"https://huggingface.co/{repo_id}/resolve/main/{index}", timeout=15) as r:
+                    cls = json.load(r).get("_class_name")
+            except Exception:
+                pass
+            if cls:
+                break
     # Transformers-format models (e.g. HunyuanImage-3.0): architectures from config.json
     if not cls and m.get("library_name") == "transformers":
         try:
